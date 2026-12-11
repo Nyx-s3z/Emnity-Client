@@ -737,19 +737,31 @@ window.nova.onGamesUpdated(async () => {
 
 async function playGame(id) {
     const game = games.find(item => item.id === id);
-    selectGame(id);
+    if (!game) {
+        showToast('That game could not be found in your library.', 'error');
+        return;
+    }
+
+    // Save the selection without rerendering the cards before the click finishes.
+    selectedId = id;
+    try { localStorage.setItem('nova.selected', id); } catch { /* ignore */ }
 
     try {
         const result = await window.nova.launchGame(id);
 
         if (result.error) showToast(result.error, 'error');
-        else showToast(`Launching ${game ? game.name : 'game'}...`, 'success');
+        else showToast(`Launching ${game.name}...`, 'success');
     } catch {
         showToast('Could not launch the game.', 'error');
     }
 
-    games = await window.nova.getGames();
-    renderGames();
+    // The main process updates recent-play data after a successful launch.
+    try {
+        games = await window.nova.getGames();
+        renderGames();
+    } catch {
+        // Keep the current cards visible if refreshing the library fails.
+    }
 }
 
 function selectGame(id) {
@@ -989,6 +1001,8 @@ document.addEventListener('click', async (event) => {
     }
 
     if (playButton) {
+        event.preventDefault();
+        event.stopPropagation();
         await playGame(playButton.dataset.play);
         return;
     }
@@ -1047,14 +1061,14 @@ async function loadSettings() {
 
         if (status.overlay && !status.overlay.inputAvailable) {
             $('overlay-status-text').textContent =
-                'Key and mouse tracking is not installed. Run "npm install" in the project folder, then restart Nova.';
+                'Key and mouse tracking is not installed. Run "npm install" in the project folder, then restart Emnity Client.';
         }
 
         pill.classList.toggle('warn', !status.robloxInstalled);
         $('roblox-pill-text').textContent = status.robloxInstalled ? 'Roblox detected' : 'Roblox not found';
         $('roblox-status-text').textContent = status.robloxInstalled
             ? 'Installed and ready to launch.'
-            : 'Not found. Install Roblox from roblox.com, then reopen Nova.';
+            : 'Not found. Install Roblox from roblox.com, then reopen Emnity Client.';
     } catch {
         $('roblox-pill-text').textContent = 'Status unavailable';
     }
@@ -1113,7 +1127,7 @@ function updateTimerDisplay() {
 
     const progress = 1 - remainingSeconds / (selectedMinutes * 60);
     $('ring-progress').style.strokeDashoffset = RING_LENGTH * (1 - progress);
-    document.title = running ? `${formatTime(remainingSeconds)} - Nova` : 'Nova';
+    document.title = running ? `${formatTime(remainingSeconds)} - Emnity Client` : 'Emnity Client';
 }
 
 function setFocusState(status, description, label) {
@@ -1167,7 +1181,7 @@ function completeSession() {
     stopTimer();
     $('focus-card').classList.add('complete');
     setFocusState('Completed', 'Great work. Your session is complete.', 'Session complete');
-    document.title = 'Nova';
+    document.title = 'Emnity Client';
     burst();
     showToast('Focus session complete.', 'success');
 }
