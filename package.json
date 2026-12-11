@@ -13,5 +13,6 @@
   },
   "devDependencies": {
     "electron": "^45.6.2"
-  }
+  },
+  "productName": "Emnity Client"
 }
