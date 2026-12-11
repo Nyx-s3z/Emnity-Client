@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:">
+    <title>Nova Overlay</title>
+    <link rel="stylesheet" href="overlay.css">
+</head>
+<body data-mode="play">
+
+<div class="backdrop" id="backdrop"></div>
+
+<!-- HUD widgets are created by overlay.js -->
+<div id="huds"></div>
+
+<!-- Mod menu (Right Shift) -->
+<div class="menu" id="menu">
+    <div class="menu-card">
+        <header class="menu-header">
+            <div class="menu-logo">N</div>
+            <div class="menu-title">
+                <h1>Nova Mods</h1>
+                <p>Visual only. Nova never touches the game itself.</p>
+            </div>
+            <button class="menu-close" id="menu-close" aria-label="Close">&times;</button>
+        </header>
+
+        <div class="menu-actions">
+            <button class="menu-btn primary" id="edit-hud">Edit HUD layout</button>
+            <button class="menu-btn" id="bg-all">Backgrounds: On</button>
+            <button class="menu-btn" id="shadow-all">Text shadows: On</button>
+            <button class="menu-btn danger" id="reset-layout">Reset layout</button>
+            <span class="menu-hint">Press <b id="menu-key">Tab</b> or Esc to close</span>
+        </div>
+
+        <div class="mod-grid" id="mod-grid"></div>
+    </div>
+</div>
+
+<!-- HUD editor bar -->
+<div class="edit-bar" id="edit-bar">
+    <span>Drag to move. Drag the corner or scroll to resize.</span>
+    <button class="menu-btn primary" id="edit-done">Done</button>
+</div>
+
+<script src="overlay.js"></script>
+</body>
+</html>

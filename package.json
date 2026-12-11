@@ -1,0 +1,17 @@
+{
+  "name": "nova-launcher",
+  "version": "2.3.0",
+  "description": "Nova - a desktop launcher and Roblox companion",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "uiohook-napi": "1.5.3"
+  },
+  "devDependencies": {
+    "electron": "^45.6.2"
+  }
+}
