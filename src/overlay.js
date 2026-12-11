@@ -65,7 +65,7 @@ const WIDGETS = {
         title: 'Custom text',
         desc: 'Show any text you like, such as your name or a tag.',
         extra: 'text',
-        html: `<div class="stat"><span class="stat-value" data-f="custom">Nova</span></div>`
+        html: `<div class="stat"><span class="stat-value" data-f="custom">Emnity Client</span></div>`
     },
     crosshair: {
         title: 'Crosshair',
@@ -349,7 +349,7 @@ function renderFields() {
     setField('session', state.sessionStart ? formatDuration(Date.now() - state.sessionStart) : '0:00');
     setField('battery', battery ? Math.round(battery.level * 100) + '%' : '--');
     setField('batteryLabel', battery && battery.charging ? 'CHARGING' : 'BATTERY');
-    setField('custom', custom && custom.text ? custom.text : 'Nova');
+    setField('custom', custom && custom.text ? custom.text : 'Emnity Client');
 }
 
 setInterval(renderFields, 150);
