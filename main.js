@@ -336,6 +336,7 @@ function createWindow() {
         minWidth: 960,
         minHeight: 680,
         title: 'Emnity Client',
+        icon: path.join(__dirname, 'src', 'assets', 'emnity-icon.png'),
         backgroundColor: '#07070d',
         autoHideMenuBar: true,
         show: false,

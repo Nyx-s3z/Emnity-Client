@@ -1484,3 +1484,20 @@ nav { position: relative; display: grid; gap: 8px; width: 52px; }
     justify-content: center;
     color: white !important;
 }
+
+/* Emnity Social icon */
+.brand-icon,
+.splash-logo {
+    overflow: hidden;
+    padding: 0;
+    background: transparent;
+}
+
+.brand-icon img,
+.splash-logo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+}
