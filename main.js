@@ -628,75 +628,21 @@ process.on('unhandledRejection', error => {
     console.error('[Emnity] Unhandled rejection:', error);
 });
 
-// ===== EMNITY CLIENT EXIT CONFIRMATION =====
-
-let exitConfirmationOpen = false;
-let confirmedExit = false;
-
-app.on('browser-window-created', (_event, window) => {
-    window.on('close', (event) => {
-        // Only apply this to the main Emnity window
-        if (window !== mainWindow || confirmedExit) return;
-
-        // Prevent closing until the user decides
-        event.preventDefault();
-
-        // Prevent multiple confirmation dialogs
-        if (exitConfirmationOpen) return;
-        exitConfirmationOpen = true;
-
-        dialog.showMessageBox(window, {
-            type: 'question',
-            title: 'Exit Emnity Client',
-            message: 'Do you want to completely close Emnity Client?',
-            detail: 'Your background processes and overlay will also be stopped.',
-            buttons: ['Cancel', 'Exit Emnity'],
-            defaultId: 0,
-            cancelId: 0,
-            noLink: true
-        }).then(({ response }) => {
-            exitConfirmationOpen = false;
-
-            if (response === 1) {
-                confirmedExit = true;
-                app.quit();
-            }
-        }).catch(() => {
-            exitConfirmationOpen = false;
-        });
-    });
-});
-
-// ===== EMNITY UI EXIT SYSTEM =====
+// ===== EMNITY CLIENT EXIT SYSTEM =====
 
 let emnityExitConfirmed = false;
 
+// Handle the custom popup's Exit button.
 ipcMain.handle('nova:exit-app', () => {
     emnityExitConfirmed = true;
     app.quit();
     return { success: true };
 });
 
+// Handle window closing and emergency shortcut.
 app.on('browser-window-created', (_event, window) => {
-    window.on('close', (event) => {
-        if (window !== mainWindow || emnityExitConfirmed) return;
 
-        event.preventDefault();
-
-        window.webContents.send('nova:show-exit-modal');
-    });
-});
-
- // ===== EMNITY UI EXIT SYSTEM =====
-
-ipcMain.handle('nova:exit-app', () => {
-    emnityExitConfirmed = true;
-    app.quit();
-    return { success: true };
-});
-
-app.on('browser-window-created', (_event, window) => {
-    // Emergency exit shortcut
+    // Emergency exit: Ctrl + Shift + Q
     window.webContents.on('before-input-event', (event, input) => {
         if (
             window === mainWindow &&
@@ -711,7 +657,7 @@ app.on('browser-window-created', (_event, window) => {
         }
     });
 
-    // Normal close confirmation
+    // Custom exit confirmation.
     window.on('close', (event) => {
         if (window !== mainWindow || emnityExitConfirmed) return;
 

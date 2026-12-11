@@ -1599,3 +1599,11 @@ nav { position: relative; display: grid; gap: 8px; width: 52px; }
     from { opacity: 0; transform: translateY(12px) scale(.96); }
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
+/* Ensure the exit modal respects its hidden state */
+.exit-modal[hidden] {
+    display: none !important;
+}
+
+.exit-modal:not([hidden]) {
+    display: grid !important;
+}
