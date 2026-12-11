@@ -28,7 +28,7 @@ const DEFAULT_WIDGETS = {
     clock:      { ...BASE, x: 0.90, y: 0.03 },
     system:     { ...BASE, x: 0.02, y: 0.17 },
     battery:    { ...BASE, x: 0.90, y: 0.10 },
-    custom:     { ...BASE, x: 0.45, y: 0.03, text: 'Nova' },
+    custom:     { ...BASE, x: 0.45, y: 0.03, text: 'Emnity Client' },
     crosshair:  { ...BASE, x: 0.5, y: 0.5, bg: false, variant: 'cross' }
 };
 
