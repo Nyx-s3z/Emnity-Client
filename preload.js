@@ -31,3 +31,11 @@ contextBridge.exposeInMainWorld('nova', {
     getStatus: () => ipcRenderer.invoke('nova:get-status'),
     previewOverlay: () => ipcRenderer.invoke('nova:preview-overlay')
 });
+
+contextBridge.exposeInMainWorld('emnityExit', {
+    onExitRequested: (callback) => {
+        if (typeof callback !== 'function') return;
+        ipcRenderer.on('nova:show-exit-modal', callback);
+    },
+    exitApp: () => ipcRenderer.invoke('nova:exit-app')
+});

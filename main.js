@@ -352,7 +352,13 @@ function createWindow() {
     mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
 
     mainWindow.loadFile(path.join(__dirname, 'src', 'launcher.html'));
-    mainWindow.on('closed', () => { mainWindow = null; });
+    mainWindow.on('closed', () => {
+    mainWindow = null;
+
+    if (process.platform !== 'darwin') {
+        app.quit();
+    }
+});
 }
 
 function minimizeIfWanted() {
@@ -590,4 +596,126 @@ app.on('will-quit', () => {
 
 app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
+});
+// ===== EMNITY CLIENT STARTUP DIAGNOSTICS =====
+
+app.on('ready', () => {
+    console.log('[Emnity] Electron ready');
+});
+
+app.on('browser-window-created', (event, window) => {
+    console.log('[Emnity] Window created:', window.id);
+
+    window.on('ready-to-show', () => {
+        console.log('[Emnity] Window ready to show');
+    });
+
+    window.webContents.on('did-fail-load', (event, code, description) => {
+        console.error('[Emnity] Page failed to load:', code, description);
+    });
+
+    window.webContents.on('render-process-gone', (event, details) => {
+        console.error('[Emnity] Renderer exited:', details);
+    });
+});
+
+process.on('uncaughtException', error => {
+    console.error('[Emnity] Uncaught exception:', error);
+    dialog.showErrorBox('Emnity Client Error', error.stack || error.message);
+});
+
+process.on('unhandledRejection', error => {
+    console.error('[Emnity] Unhandled rejection:', error);
+});
+
+// ===== EMNITY CLIENT EXIT CONFIRMATION =====
+
+let exitConfirmationOpen = false;
+let confirmedExit = false;
+
+app.on('browser-window-created', (_event, window) => {
+    window.on('close', (event) => {
+        // Only apply this to the main Emnity window
+        if (window !== mainWindow || confirmedExit) return;
+
+        // Prevent closing until the user decides
+        event.preventDefault();
+
+        // Prevent multiple confirmation dialogs
+        if (exitConfirmationOpen) return;
+        exitConfirmationOpen = true;
+
+        dialog.showMessageBox(window, {
+            type: 'question',
+            title: 'Exit Emnity Client',
+            message: 'Do you want to completely close Emnity Client?',
+            detail: 'Your background processes and overlay will also be stopped.',
+            buttons: ['Cancel', 'Exit Emnity'],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true
+        }).then(({ response }) => {
+            exitConfirmationOpen = false;
+
+            if (response === 1) {
+                confirmedExit = true;
+                app.quit();
+            }
+        }).catch(() => {
+            exitConfirmationOpen = false;
+        });
+    });
+});
+
+// ===== EMNITY UI EXIT SYSTEM =====
+
+let emnityExitConfirmed = false;
+
+ipcMain.handle('nova:exit-app', () => {
+    emnityExitConfirmed = true;
+    app.quit();
+    return { success: true };
+});
+
+app.on('browser-window-created', (_event, window) => {
+    window.on('close', (event) => {
+        if (window !== mainWindow || emnityExitConfirmed) return;
+
+        event.preventDefault();
+
+        window.webContents.send('nova:show-exit-modal');
+    });
+});
+
+ // ===== EMNITY UI EXIT SYSTEM =====
+
+ipcMain.handle('nova:exit-app', () => {
+    emnityExitConfirmed = true;
+    app.quit();
+    return { success: true };
+});
+
+app.on('browser-window-created', (_event, window) => {
+    // Emergency exit shortcut
+    window.webContents.on('before-input-event', (event, input) => {
+        if (
+            window === mainWindow &&
+            input.type === 'keyDown' &&
+            input.control &&
+            input.shift &&
+            input.key.toLowerCase() === 'q'
+        ) {
+            event.preventDefault();
+            emnityExitConfirmed = true;
+            app.quit();
+        }
+    });
+
+    // Normal close confirmation
+    window.on('close', (event) => {
+        if (window !== mainWindow || emnityExitConfirmed) return;
+
+        event.preventDefault();
+        window.webContents.send('nova:show-exit-modal');
+    });
 });

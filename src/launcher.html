@@ -357,6 +357,30 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+<!-- Exit confirmation -->
+<div class="exit-modal" id="exit-modal" hidden>
+    <div class="exit-modal-backdrop"></div>
+    <div class="exit-modal-card" role="dialog" aria-modal="true"
+         aria-labelledby="exit-modal-title">
+        <div class="exit-modal-icon">
+            <img src="assets/emnity-icon.png" alt="">
+        </div>
+
+        <h2 id="exit-modal-title">Exit Emnity Client?</h2>
+        <p>Are you sure you want to completely close Emnity Client?</p>
+        <span class="exit-modal-detail">
+            Your overlay and background processes will also be stopped.
+        </span>
+
+        <div class="exit-modal-actions">
+            <button class="btn ghost" id="exit-cancel">Cancel</button>
+            <button class="btn primary exit-confirm" id="exit-confirm">
+                Exit Emnity
+            </button>
+        </div>
+    </div>
+</div>
+
 <script src="launcher.js"></script>
 </body>
 </html>

@@ -315,6 +315,7 @@ async function measurePing() {
 }
 
 let statsBusy = false;
+let statsTimer = null;
 let lastPing = 0;
 
 async function tickStats() {
@@ -389,7 +390,7 @@ function init(options) {
         startInput();
     }
 
-    setInterval(tickStats, 2500);
+    statsTimer = setInterval(tickStats, 2500);
 }
 
 function onSettingsChanged() {
@@ -427,8 +428,20 @@ function status() {
 
 function shutdown() {
     input.stop();
-}
 
+    if (statsTimer) {
+        clearInterval(statsTimer);
+        statsTimer = null;
+    }
+
+    screen.removeListener('display-metrics-changed', placeWindow);
+
+    if (win && !win.isDestroyed()) {
+        const overlayWindow = win;
+        win = null;
+        overlayWindow.close();
+    }
+}
 module.exports = {
     init, shutdown, preview, status, onSettingsChanged,
     MENU_KEYS, normalizeWidgets

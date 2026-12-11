@@ -1328,3 +1328,44 @@ renderHero = function () {
 
 // Refresh the button with the new rendering
 renderHero();
+
+// ===== EMNITY UI EXIT CONFIRMATION =====
+
+const exitModal = $('exit-modal');
+const exitCancel = $('exit-cancel');
+const exitConfirm = $('exit-confirm');
+
+window.emnityExit.onExitRequested(() => {
+    exitModal.hidden = false;
+    exitConfirm.disabled = false;
+    exitConfirm.textContent = 'Exit Emnity';
+    exitCancel.focus();
+});
+
+function cancelExit() {
+    exitModal.hidden = true;
+}
+
+exitCancel.addEventListener('click', cancelExit);
+
+exitConfirm.addEventListener('click', async () => {
+    exitConfirm.disabled = true;
+    exitConfirm.textContent = 'Closing...';
+
+    try {
+        await window.emnityExit.exitApp();
+    } catch (error) {
+        exitConfirm.disabled = false;
+        exitConfirm.textContent = 'Exit Emnity';
+        showToast('Could not close Emnity Client.', 'error');
+    }
+});
+
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !exitModal.hidden) {
+        cancelExit();
+    }
+});
+
+exitModal.querySelector('.exit-modal-backdrop')
+    .addEventListener('click', cancelExit);

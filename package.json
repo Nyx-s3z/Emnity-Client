@@ -1,10 +1,12 @@
+
 {
   "name": "nova-launcher",
   "version": "2.3.0",
   "description": "Emnity Client - a desktop launcher and Roblox companion",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "build": "electron-builder --win"
   },
   "license": "ISC",
   "type": "commonjs",
@@ -12,7 +14,30 @@
     "uiohook-napi": "1.5.3"
   },
   "devDependencies": {
-    "electron": "^45.6.2"
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0"
   },
-  "productName": "Emnity Client"
+  "productName": "Emnity Client",
+  "build": {
+    "appId": "com.emnity.client",
+    "productName": "Emnity Client",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "**/*",
+      "!dist",
+      "!node_modules/.cache"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
 }
