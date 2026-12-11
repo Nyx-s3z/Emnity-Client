@@ -9,6 +9,10 @@ const overlay = require('./overlay-manager');
    STORAGE (atomic writes, corrupt files are backed up)
    ========================================================= */
 
+// Keep the original data directory so existing games, apps, and settings survive the rebrand.
+app.setPath('userData', path.join(app.getPath('appData'), 'nova-launcher'));
+app.setName('Emnity Client');
+
 const userData = app.getPath('userData');
 const appsPath = path.join(userData, 'apps.json');
 const gamesPath = path.join(userData, 'games.json');
@@ -206,7 +210,7 @@ function pollRobloxLogs() {
 function startRobloxLogWatcher() {
     if (robloxLogTimer || process.platform !== 'win32') return;
 
-    // Skip old history on startup; only record joins that happen while Nova is open.
+    // Skip old history on startup; only record joins that happen while Emnity Client is open.
     activeRobloxLog = findLatestRobloxLog();
     if (activeRobloxLog) {
         try { robloxLogOffset = fs.statSync(activeRobloxLog).size; } catch { robloxLogOffset = 0; }
@@ -331,7 +335,7 @@ function createWindow() {
         height: 820,
         minWidth: 960,
         minHeight: 680,
-        title: 'Nova',
+        title: 'Emnity Client',
         backgroundColor: '#07070d',
         autoHideMenuBar: true,
         show: false,
