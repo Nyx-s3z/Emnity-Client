@@ -299,3 +299,10 @@ function startWatcher() {
 
     watcher.on('error', () => { watcher = null; });
 }
+Object.assign(FALLBACK, { Q: 16, E: 18, R: 19, F: 33, '1': 2, '2': 3, '3': 4, '4': 5, '5': 6 });
+
+TRACKED.push(
+    ['Ctrl', 'Ctrl'], ['CtrlRight', 'Ctrl'],
+    ['Q', 'Q'], ['E', 'E'], ['R', 'R'], ['F', 'F'],
+    ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']
+);
