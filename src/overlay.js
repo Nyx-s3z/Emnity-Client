@@ -591,3 +591,265 @@ window.overlay.getState().then((initial) => {
         applyState();
     }
 });
+/* ===== EXTRA WIDGETS: click stats, ping graph, notes ===== */
+
+const EXTRA = {
+    clicks: {
+        title: 'Click stats',
+        desc: 'Peak and average CPS for left and right click.',
+        html: `<div class="stat-col">
+                <div class="stat"><span class="stat-value" data-f="cpsPeak">0 | 0</span><span class="stat-label">PEAK</span></div>
+                <div class="stat"><span class="stat-value" data-f="cpsAvg">0 | 0</span><span class="stat-label">AVG</span></div>
+            </div>`
+    },
+    pinggraph: {
+        title: 'Ping graph',
+        desc: 'A small line graph of your recent ping.',
+        html: `<svg viewBox="0 0 120 36" width="120" height="36" aria-hidden="true">
+                <polyline points="" fill="none" stroke-width="2" style="stroke:var(--color)"/>
+            </svg>`
+    },
+    notes: {
+        title: 'Notes',
+        desc: 'Pin a short note on screen.',
+        extra: 'text',
+        html: `<div class="stat"><span class="stat-value" data-f="notes">Notes</span></div>`
+    }
+};
+
+function buildWidget(id, def) {
+    const el = document.createElement('div');
+    el.className = 'hud' + (def.center ? ' center' : '') + (def.bare ? ' bare' : '');
+    el.dataset.id = id;
+    el.innerHTML = `
+        <div class="hud-tools">
+            <span class="hud-name">${def.title}</span>
+            ${def.noBg ? '' : '<button class="hud-opt" data-bg="' + id + '">Background</button>'}
+            <button class="hud-opt" data-shadow="${id}">${def.shadowLabel || 'Shadow'}</button>
+        </div>
+        <div class="hud-body">${def.html}</div>
+        <div class="hud-handle"></div>`;
+
+    $('huds').appendChild(el);
+    hudEls[id] = el;
+    el.querySelectorAll('[data-f]').forEach(f => { fieldEls[f.dataset.f] = f; });
+
+    const card = document.createElement('div');
+    card.className = 'mod-card';
+    card.dataset.card = id;
+    card.innerHTML = `
+        <div class="mod-top">
+            <span class="mod-name">${def.title}</span>
+            <label class="switch"><input type="checkbox" data-enable="${id}"><span class="slider"></span></label>
+        </div>
+        <p class="mod-desc">${def.desc}</p>
+        <details class="mod-more">
+            <summary>Customize</summary>
+            <div class="mod-opts">${optionRows(id, def)}</div>
+        </details>`;
+    $('mod-grid').appendChild(card);
+}
+
+for (const [id, def] of Object.entries(EXTRA)) {
+    WIDGETS[id] = def;
+    buildWidget(id, def);
+}
+
+const clickStats = { peakL: 0, peakR: 0, sumL: 0, sumR: 0, nL: 0, nR: 0, idle: 0 };
+const pingHistory = [];
+
+setInterval(() => {
+    const l = cps('LMB');
+    const r = cps('RMB');
+
+    if (l || r) {
+        clickStats.idle = 0;
+        clickStats.peakL = Math.max(clickStats.peakL, l);
+        clickStats.peakR = Math.max(clickStats.peakR, r);
+        if (l) { clickStats.sumL += l; clickStats.nL++; }
+        if (r) { clickStats.sumR += r; clickStats.nR++; }
+    } else if (++clickStats.idle > 66) {
+        Object.assign(clickStats, { peakL: 0, peakR: 0, sumL: 0, sumR: 0, nL: 0, nR: 0 });
+    }
+
+    const avgL = clickStats.nL ? (clickStats.sumL / clickStats.nL).toFixed(1) : '0';
+    const avgR = clickStats.nR ? (clickStats.sumR / clickStats.nR).toFixed(1) : '0';
+
+    setField('cpsPeak', `${clickStats.peakL} | ${clickStats.peakR}`);
+    setField('cpsAvg', `${avgL} | ${avgR}`);
+    setField('notes', (state.widgets.notes && state.widgets.notes.text) || 'Notes');
+}, 150);
+
+setInterval(() => {
+    const ping = state.stats && state.stats.ping;
+    if (typeof ping === 'number') pingHistory.push(ping);
+    while (pingHistory.length > 30) pingHistory.shift();
+
+    const line = hudEls.pinggraph && hudEls.pinggraph.querySelector('polyline');
+    if (!line || pingHistory.length < 2) return;
+
+    const max = Math.max(100, ...pingHistory);
+    line.setAttribute('points', pingHistory
+        .map((value, i) => `${(i / 29) * 120},${34 - (value / max) * 32}`)
+        .join(' '));
+}, 2500);
+
+applyState();
+/* ===== BATCH 2: roblox usage, crosshair options, profiles ===== */
+
+const EXTRA2 = {
+    robloxstats: {
+        title: 'Roblox usage',
+        desc: 'CPU and RAM used by the Roblox process.',
+        html: `<div class="stat-col">
+                <div class="stat"><span class="stat-value" data-f="rbxCpu">--</span><span class="stat-label">RBX CPU</span></div>
+                <div class="stat"><span class="stat-value" data-f="rbxRam">--</span><span class="stat-label">RBX RAM</span></div>
+            </div>`
+    }
+};
+
+for (const [id, def] of Object.entries(EXTRA2)) {
+    WIDGETS[id] = def;
+    buildWidget(id, def);
+}
+
+setInterval(() => {
+    const s = state.stats || {};
+    setField('rbxCpu', s.robloxCpu == null ? '--' : s.robloxCpu + '%');
+    setField('rbxRam', s.robloxRam == null
+        ? '--'
+        : (s.robloxRam >= 1024 ? (s.robloxRam / 1024).toFixed(1) + ' GB' : s.robloxRam + ' MB'));
+}, 500);
+
+/* ---------- Crosshair options ---------- */
+
+const xhOpts = document.querySelector('[data-card="crosshair"] .mod-opts');
+const xh = hudEls.crosshair.querySelector('.xh');
+
+xhOpts.querySelector('[data-variant]').insertAdjacentHTML('beforeend',
+    '<option value="tcross">T-cross</option><option value="xshape">X shape</option>');
+
+xhOpts.insertAdjacentHTML('beforeend', `
+    <div class="opt"><span>Gap</span>
+        <span class="opt-range"><input type="range" min="0" max="16" step="1" data-xgap><output data-xgap-out>6</output></span></div>
+    <div class="opt"><span>Thickness</span>
+        <span class="opt-range"><input type="range" min="1" max="6" step="0.5" data-xthick><output data-xthick-out>2.5</output></span></div>
+    <div class="opt"><span>Flash on click</span>
+        <label class="switch small"><input type="checkbox" data-xflash><span class="slider"></span></label></div>`);
+
+xh.insertAdjacentHTML('beforeend', '<path class="xh-t"/><path class="xh-x"/>');
+
+function drawCrosshair() {
+    const cfg = state.widgets.crosshair;
+    if (!cfg) return;
+
+    const g = Number.isFinite(cfg.gap) ? cfg.gap : 6;
+    const t = Number.isFinite(cfg.thickness) ? cfg.thickness : 2.5;
+    const a = 24 - g;
+    const b = 24 + g;
+    const o = 12;
+
+    const top = `M24 ${a - o}v${o}`;
+    const bottom = `M24 ${b}v${o}`;
+    const left = `M${a - o} 24h${o}`;
+    const right = `M${b} 24h${o}`;
+
+    const d = Math.round(g * 0.7);
+    const s = 8;
+    const xShape =
+        `M${24 - d - s} ${24 - d - s}l${s} ${s}` +
+        `M${24 + d + s} ${24 - d - s}l${-s} ${s}` +
+        `M${24 - d - s} ${24 + d + s}l${s} ${-s}` +
+        `M${24 + d + s} ${24 + d + s}l${-s} ${-s}`;
+
+    xh.querySelector('.xh-cross').setAttribute('d', top + bottom + left + right);
+    xh.querySelector('.xh-t').setAttribute('d', bottom + left + right);
+    xh.querySelector('.xh-x').setAttribute('d', xShape);
+    xh.querySelectorAll('path, circle').forEach(el => { el.style.strokeWidth = t; });
+
+    const gap = xhOpts.querySelector('[data-xgap]');
+    const thick = xhOpts.querySelector('[data-xthick]');
+    if (document.activeElement !== gap) gap.value = g;
+    if (document.activeElement !== thick) thick.value = t;
+    xhOpts.querySelector('[data-xgap-out]').textContent = g;
+    xhOpts.querySelector('[data-xthick-out]').textContent = t;
+    xhOpts.querySelector('[data-xflash]').checked = Boolean(cfg.flash);
+}
+
+const applyStateBase = applyState;
+applyState = function () {
+    applyStateBase();
+    drawCrosshair();
+};
+
+document.addEventListener('input', (event) => {
+    const gap = event.target.closest('[data-xgap]');
+    const thick = event.target.closest('[data-xthick]');
+
+    if (gap) update({ crosshair: { gap: Number(gap.value) } });
+    if (thick) update({ crosshair: { thickness: Number(thick.value) } });
+});
+
+document.addEventListener('change', (event) => {
+    const flash = event.target.closest('[data-xflash]');
+    if (flash) update({ crosshair: { flash: flash.checked } });
+});
+
+let lastFlashClick = 0;
+
+(function flashLoop() {
+    const cfg = state.widgets.crosshair;
+    const list = clicks.LMB;
+    const last = list.length ? list[list.length - 1] : 0;
+
+    if (cfg && cfg.flash && last && last !== lastFlashClick) {
+        lastFlashClick = last;
+        xh.classList.add('flash');
+        setTimeout(() => xh.classList.remove('flash'), 90);
+    }
+
+    requestAnimationFrame(flashLoop);
+})();
+
+/* ---------- Profiles ---------- */
+
+const profileRow = document.createElement('div');
+profileRow.className = 'menu-actions';
+profileRow.innerHTML =
+    '<span class="menu-hint" style="margin:0">Profiles</span>' +
+    [1, 2, 3].map(n => `<button class="menu-btn" data-pload="${n}">Load ${n}</button>`).join('') +
+    [1, 2, 3].map(n => `<button class="menu-btn" data-psave="${n}">Save ${n}</button>`).join('');
+
+document.querySelector('.menu-actions').after(profileRow);
+
+profileRow.addEventListener('click', async (event) => {
+    const load = event.target.closest('[data-pload]');
+    const save = event.target.closest('[data-psave]');
+    const button = load || save;
+    if (!button) return;
+
+    const original = button.textContent;
+    let result;
+
+    if (save) {
+        flush();
+        result = await window.overlayExtra.saveProfile(Number(save.dataset.psave));
+    } else {
+        result = await window.overlayExtra.loadProfile(Number(load.dataset.pload));
+
+        if (result && result.state) {
+            pending = {};
+            clearTimeout(saveTimer);
+            state = { ...state, ...result.state };
+            applyState();
+        }
+    }
+
+    button.textContent = result && result.success
+        ? (save ? 'Saved!' : 'Loaded!')
+        : (result && result.error) || 'Error';
+
+    setTimeout(() => { button.textContent = original; }, 1200);
+});
+
+applyState();

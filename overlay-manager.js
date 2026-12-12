@@ -446,3 +446,121 @@ module.exports = {
     init, shutdown, preview, status, onSettingsChanged,
     MENU_KEYS, normalizeWidgets
 };
+Object.assign(DEFAULT_WIDGETS, {
+    clicks:    { ...BASE, x: 0.02, y: 0.30 },
+    pinggraph: { ...BASE, x: 0.02, y: 0.38 },
+    notes:     { ...BASE, x: 0.45, y: 0.10, text: 'Notes' }
+});
+/* ===== BATCH 2: roblox usage, crosshair options, profiles ===== */
+const { spawn: spawnProbe } = require('child_process');
+
+VARIANTS.push('tcross', 'xshape');
+
+Object.assign(DEFAULT_WIDGETS, {
+    robloxstats: { ...BASE, x: 0.02, y: 0.25 }
+});
+Object.assign(DEFAULT_WIDGETS.crosshair, { gap: 6, thickness: 2.5, flash: false });
+
+const baseSanitize = sanitizeWidget;
+sanitizeWidget = function (widget) {
+    const out = baseSanitize(widget);
+
+    if (widget && typeof widget === 'object') {
+        if (Number.isFinite(widget.gap)) out.gap = Math.round(clamp(widget.gap, 0, 16));
+        if (Number.isFinite(widget.thickness)) out.thickness = Math.round(clamp(widget.thickness, 1, 6) * 2) / 2;
+        if (typeof widget.flash === 'boolean') out.flash = widget.flash;
+    }
+
+    return out;
+};
+
+const PROBE_SCRIPT = `
+$ErrorActionPreference = 'SilentlyContinue'
+$cores = [Environment]::ProcessorCount
+$prev = 0
+$prevT = [DateTime]::UtcNow
+while ($true) {
+    $ps = @(Get-Process -Name RobloxPlayerBeta)
+    if ($ps.Count -gt 0) {
+        $cpu = 0.0
+        $ram = 0
+        foreach ($p in $ps) { $cpu += $p.TotalProcessorTime.TotalSeconds; $ram += $p.WorkingSet64 }
+        $now = [DateTime]::UtcNow
+        $dt = ($now - $prevT).TotalSeconds
+        $pct = 0
+        if ($prev -gt 0 -and $dt -gt 0) { $pct = [math]::Round((($cpu - $prev) / $dt / $cores) * 100) }
+        $prev = $cpu
+        $prevT = $now
+        Write-Output ("{0}|{1}" -f $pct, [math]::Round($ram / 1MB))
+    } else {
+        $prev = 0
+        Write-Output "-1|0"
+    }
+    Start-Sleep -Seconds 1
+}
+`;
+
+let probe = null;
+let probeBuffer = '';
+
+function startRobloxProbe() {
+    if (probe || process.platform !== 'win32') return;
+
+    const encoded = Buffer.from(PROBE_SCRIPT, 'utf16le').toString('base64');
+
+    probe = spawnProbe('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-EncodedCommand', encoded
+    ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+
+    probe.stdout.on('data', (chunk) => {
+        probeBuffer += chunk.toString();
+        const lines = probeBuffer.split(/\r?\n/);
+        probeBuffer = lines.pop();
+
+        for (const line of lines) {
+            const [cpu, ram] = line.trim().split('|').map(Number);
+            if (!Number.isFinite(cpu) || !Number.isFinite(ram)) continue;
+            stats.robloxCpu = cpu < 0 ? null : Math.max(0, cpu);
+            stats.robloxRam = cpu < 0 ? null : ram;
+        }
+    });
+
+    probe.on('exit', () => { probe = null; });
+    probe.on('error', () => { probe = null; });
+}
+
+function stopRobloxProbe() {
+    if (!probe) return;
+    const child = probe;
+    probe = null;
+    try { child.kill(); } catch { /* ignore */ }
+}
+
+const initBase = module.exports.init;
+module.exports.init = (options) => { initBase(options); startRobloxProbe(); };
+
+const shutdownBase = module.exports.shutdown;
+module.exports.shutdown = () => { stopRobloxProbe(); shutdownBase(); };
+
+ipcMain.handle('overlay:profile-save', (event, slot) => {
+    const n = Number(slot);
+    if (!fromOverlay(event) || ![1, 2, 3].includes(n)) return { error: 'Invalid slot.' };
+
+    const profiles = { ...(cfg.overlayProfiles || {}) };
+    profiles[n] = normalizeWidgets(cfg.overlayWidgets);
+    cfg = api.writeSettings({ overlayProfiles: profiles });
+
+    return { success: true };
+});
+
+ipcMain.handle('overlay:profile-load', (event, slot) => {
+    const n = Number(slot);
+    if (!fromOverlay(event) || ![1, 2, 3].includes(n)) return { error: 'Invalid slot.' };
+
+    const saved = (cfg.overlayProfiles || {})[n];
+    if (!saved) return { error: 'Empty slot' };
+
+    cfg = api.writeSettings({ overlayWidgets: normalizeWidgets(saved) });
+    return { success: true, state: buildState() };
+});

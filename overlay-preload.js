@@ -10,3 +10,7 @@ contextBridge.exposeInMainWorld('overlay', {
     onInput: (callback) => ipcRenderer.on('overlay:input', (event, data) => callback(data)),
     onStats: (callback) => ipcRenderer.on('overlay:stats', (event, data) => callback(data))
 });
+contextBridge.exposeInMainWorld('overlayExtra', {
+    saveProfile: (slot) => ipcRenderer.invoke('overlay:profile-save', slot),
+    loadProfile: (slot) => ipcRenderer.invoke('overlay:profile-load', slot)
+});

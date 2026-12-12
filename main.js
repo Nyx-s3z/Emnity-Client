@@ -1,3 +1,4 @@
+
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const { execFile, spawn } = require('child_process');
 const path = require('path');
@@ -6,10 +7,11 @@ const crypto = require('crypto');
 const overlay = require('./overlay-manager');
 
 /* =========================================================
-   STORAGE (atomic writes, corrupt files are backed up)
+   STORAGE
    ========================================================= */
 
-// Keep the original data directory so existing games, apps, and settings survive the rebrand.
+// Keep the original data directory so existing games, apps,
+// and settings survive the rebrand.
 app.setPath('userData', path.join(app.getPath('appData'), 'nova-launcher'));
 app.setName('Emnity Client');
 
@@ -24,19 +26,25 @@ function readJSON(file, fallback) {
     try {
         raw = fs.readFileSync(file, 'utf8');
     } catch {
-        return fallback; // first run
+        return fallback;
     }
 
     try {
         return JSON.parse(raw);
     } catch {
-        try { fs.copyFileSync(file, file + '.corrupt'); } catch { /* ignore */ }
+        try {
+            fs.copyFileSync(file, file + '.corrupt');
+        } catch {
+            // Ignore backup errors.
+        }
+
         return fallback;
     }
 }
 
 function writeJSON(file, data) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
+
     const temp = file + '.tmp';
     fs.writeFileSync(temp, JSON.stringify(data, null, 2));
     fs.renameSync(temp, file);
@@ -46,6 +54,7 @@ const readApps = () => {
     const data = readJSON(appsPath, []);
     return Array.isArray(data) ? data : [];
 };
+
 const saveApps = (apps) => writeJSON(appsPath, apps);
 
 const DEFAULT_SETTINGS = {
@@ -60,7 +69,6 @@ function readSettings() {
     return { ...DEFAULT_SETTINGS, ...readJSON(settingsPath, {}) };
 }
 
-// Merges a patch into the saved settings and returns the result
 function writeSettings(patch) {
     const settings = { ...readSettings(), ...patch };
     writeJSON(settingsPath, settings);
@@ -71,7 +79,6 @@ function writeSettings(patch) {
    GAMES
    ========================================================= */
 
-// Starter games so the launcher isn't empty on first run (remove them any time)
 const STARTER_GAMES = [
     { placeId: '4924922222', name: 'Brookhaven RP' },
     { placeId: '2753915549', name: 'Blox Fruits' },
@@ -102,28 +109,58 @@ function readGames() {
 
 const saveGames = (games) => writeJSON(gamesPath, games);
 
-const { withLive, parsePlaceId, refreshGameInfo, searchGames } = require('./roblox-api');
+const {
+    withLive,
+    parsePlaceId,
+    refreshGameInfo,
+    searchGames
+} = require('./roblox-api');
 
 /* =========================================================
-   ROBLOX ACTIVITY DETECTION (local client logs)
+   SHARED WINDOW AND EXIT STATE
+   ========================================================= */
+
+let mainWindow = null;
+let emnityExitConfirmed = false;
+
+function exitEmnityClient() {
+    if (emnityExitConfirmed) return;
+
+    emnityExitConfirmed = true;
+    app.quit();
+}
+
+/* =========================================================
+   ROBLOX ACTIVITY DETECTION
    ========================================================= */
 
 let robloxLogTimer = null;
 let activeRobloxLog = null;
 let robloxLogOffset = 0;
 let robloxLogBuffer = '';
+
 const seenJoinIds = new Set();
 
 function findLatestRobloxLog() {
-    const logsDir = path.join(process.env.LOCALAPPDATA || '', 'Roblox', 'logs');
+    const logsDir = path.join(
+        process.env.LOCALAPPDATA || '',
+        'Roblox',
+        'logs'
+    );
+
     try {
         const newest = fs.readdirSync(logsDir)
             .filter(name => name.toLowerCase().endsWith('.log'))
             .map(name => {
                 const file = path.join(logsDir, name);
-                return { file, modified: fs.statSync(file).mtimeMs };
+
+                return {
+                    file,
+                    modified: fs.statSync(file).mtimeMs
+                };
             })
             .sort((a, b) => b.modified - a.modified)[0];
+
         return newest ? newest.file : null;
     } catch {
         return null;
@@ -132,8 +169,12 @@ function findLatestRobloxLog() {
 
 async function recordDetectedRobloxGame(placeId, joinId) {
     if (!/^\d{3,}$/.test(placeId) || seenJoinIds.has(joinId)) return;
+
     seenJoinIds.add(joinId);
-    if (seenJoinIds.size > 500) seenJoinIds.delete(seenJoinIds.values().next().value);
+
+    if (seenJoinIds.size > 500) {
+        seenJoinIds.delete(seenJoinIds.values().next().value);
+    }
 
     const games = readGames();
     let game = games.find(item => item.placeId === placeId);
@@ -151,13 +192,19 @@ async function recordDetectedRobloxGame(placeId, joinId) {
             addedAt: Date.now(),
             autoDetected: true
         };
+
         games.push(game);
     }
 
     game.lastPlayed = Date.now();
     game.playCount = (game.playCount || 0) + 1;
 
-    try { await refreshGameInfo([game]); } catch { /* keep the detected place ID */ }
+    try {
+        await refreshGameInfo([game]);
+    } catch {
+        // Keep the detected place ID.
+    }
+
     saveGames(games);
 
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -166,61 +213,91 @@ async function recordDetectedRobloxGame(placeId, joinId) {
 }
 
 function processRobloxLogLine(line) {
-    // Roblox writes this entry when the client joins an experience.
-    const match = line.match(/! Joining game ['\"]([^'\"]+)['\"] place (\d+)/i);
+    const match = line.match(/! Joining game ['"]([^'"]+)['"] place (\d+)/i);
+
     if (!match) return;
+
     const joinId = `${match[1]}:${match[2]}`;
     void recordDetectedRobloxGame(match[2], joinId);
 }
 
 function pollRobloxLogs() {
     const latest = findLatestRobloxLog();
+
     if (!latest) return;
 
     try {
         const stat = fs.statSync(latest);
+
         if (latest !== activeRobloxLog) {
             activeRobloxLog = latest;
             robloxLogOffset = 0;
             robloxLogBuffer = '';
         }
+
         if (stat.size < robloxLogOffset) {
             robloxLogOffset = 0;
             robloxLogBuffer = '';
         }
+
         const bytesToRead = stat.size - robloxLogOffset;
+
         if (bytesToRead <= 0) return;
 
         const fd = fs.openSync(latest, 'r');
+
         try {
             const chunk = Buffer.alloc(bytesToRead);
-            const bytesRead = fs.readSync(fd, chunk, 0, bytesToRead, robloxLogOffset);
+
+            const bytesRead = fs.readSync(
+                fd,
+                chunk,
+                0,
+                bytesToRead,
+                robloxLogOffset
+            );
+
             robloxLogOffset += bytesRead;
-            robloxLogBuffer += chunk.subarray(0, bytesRead).toString('utf8');
+            robloxLogBuffer += chunk
+                .subarray(0, bytesRead)
+                .toString('utf8');
         } finally {
             fs.closeSync(fd);
         }
 
         const lines = robloxLogBuffer.split(/\r?\n/);
         robloxLogBuffer = lines.pop() || '';
-        for (const line of lines) processRobloxLogLine(line);
-    } catch { /* Roblox may rotate or close the log while we're reading */ }
+
+        for (const line of lines) {
+            processRobloxLogLine(line);
+        }
+    } catch {
+        // Roblox may rotate or close the log while we're reading.
+    }
 }
 
 function startRobloxLogWatcher() {
     if (robloxLogTimer || process.platform !== 'win32') return;
 
-    // Skip old history on startup; only record joins that happen while Emnity Client is open.
+    // Skip old history on startup.
     activeRobloxLog = findLatestRobloxLog();
+
     if (activeRobloxLog) {
-        try { robloxLogOffset = fs.statSync(activeRobloxLog).size; } catch { robloxLogOffset = 0; }
+        try {
+            robloxLogOffset = fs.statSync(activeRobloxLog).size;
+        } catch {
+            robloxLogOffset = 0;
+        }
     }
 
     robloxLogTimer = setInterval(pollRobloxLogs, 1000);
 }
 
 function stopRobloxLogWatcher() {
-    if (robloxLogTimer) clearInterval(robloxLogTimer);
+    if (robloxLogTimer) {
+        clearInterval(robloxLogTimer);
+    }
+
     robloxLogTimer = null;
 }
 
@@ -229,23 +306,35 @@ function stopRobloxLogWatcher() {
    ========================================================= */
 
 function protocolRegistered(name) {
-    return new Promise((resolve) => {
-        execFile('reg', ['query', `HKEY_CLASSES_ROOT\\${name}`], (error) => resolve(!error));
+    return new Promise(resolve => {
+        execFile(
+            'reg',
+            ['query', `HKEY_CLASSES_ROOT\\${name}`],
+            error => resolve(!error)
+        );
     });
 }
 
 function findRobloxPlayer() {
     const localAppData = process.env.LOCALAPPDATA;
+
     if (!localAppData) return null;
 
     const versions = path.join(localAppData, 'Roblox', 'Versions');
 
     try {
         for (const dir of fs.readdirSync(versions)) {
-            const candidate = path.join(versions, dir, 'RobloxPlayerBeta.exe');
+            const candidate = path.join(
+                versions,
+                dir,
+                'RobloxPlayerBeta.exe'
+            );
+
             if (fs.existsSync(candidate)) return candidate;
         }
-    } catch { /* not installed this way */ }
+    } catch {
+        // Roblox may not be installed this way.
+    }
 
     return null;
 }
@@ -259,8 +348,13 @@ async function launchRoblox() {
     const player = findRobloxPlayer();
 
     if (player) {
-        const child = spawn(player, [], { detached: true, stdio: 'ignore' });
+        const child = spawn(player, [], {
+            detached: true,
+            stdio: 'ignore'
+        });
+
         child.unref();
+
         return { success: true };
     }
 
@@ -272,23 +366,31 @@ async function launchGame(placeId) {
         return { error: 'Roblox does not appear to be installed.' };
     }
 
-    // placeId is digits only (validated when added), so this URL is safe
-    await shell.openExternal(`roblox://experiences/start?placeId=${placeId}`);
+    await shell.openExternal(
+        `roblox://experiences/start?placeId=${placeId}`
+    );
+
     return { success: true };
 }
 
 /* =========================================================
-   APPS (your own .exe library)
+   APPS
    ========================================================= */
 
 const iconCache = new Map();
 
 async function getIcon(filePath) {
-    if (iconCache.has(filePath)) return iconCache.get(filePath);
+    if (iconCache.has(filePath)) {
+        return iconCache.get(filePath);
+    }
 
     try {
-        const image = await app.getFileIcon(filePath, { size: 'large' });
+        const image = await app.getFileIcon(filePath, {
+            size: 'large'
+        });
+
         const url = image.isEmpty() ? null : image.toDataURL();
+
         iconCache.set(filePath, url);
         return url;
     } catch {
@@ -297,7 +399,10 @@ async function getIcon(filePath) {
 }
 
 function addAppFromPath(filePath) {
-    if (typeof filePath !== 'string' || !filePath.toLowerCase().endsWith('.exe')) {
+    if (
+        typeof filePath !== 'string' ||
+        !filePath.toLowerCase().endsWith('.exe')
+    ) {
         return { error: 'Only .exe applications can be added.' };
     }
 
@@ -307,8 +412,14 @@ function addAppFromPath(filePath) {
 
     const apps = readApps();
 
-    if (apps.some(item => item.path.toLowerCase() === filePath.toLowerCase())) {
-        return { error: 'This application is already in your library.' };
+    if (
+        apps.some(
+            item => item.path.toLowerCase() === filePath.toLowerCase()
+        )
+    ) {
+        return {
+            error: 'This application is already in your library.'
+        };
     }
 
     const newApp = {
@@ -327,8 +438,6 @@ function addAppFromPath(filePath) {
    WINDOW
    ========================================================= */
 
-let mainWindow = null;
-
 function createWindow() {
     mainWindow = new BrowserWindow({
         width: 1240,
@@ -340,6 +449,7 @@ function createWindow() {
         backgroundColor: '#07070d',
         autoHideMenuBar: true,
         show: false,
+
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
@@ -347,55 +457,117 @@ function createWindow() {
         }
     });
 
-    mainWindow.once('ready-to-show', () => mainWindow.show());
-    mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+    // Show the window when ready.
+    mainWindow.once('ready-to-show', () => {
+        mainWindow.show();
+    });
 
-    mainWindow.loadFile(path.join(__dirname, 'src', 'launcher.html'));
+    // Clicking the native Windows X button.
+    mainWindow.on('close', event => {
+        if (emnityExitConfirmed) return;
+
+        event.preventDefault();
+        exitEmnityClient();
+    });
+
+    // Emergency shortcut: Ctrl + Shift + Q.
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+        if (
+            input.type === 'keyDown' &&
+            input.control &&
+            input.shift &&
+            input.key.toLowerCase() === 'q'
+        ) {
+            event.preventDefault();
+            exitEmnityClient();
+        }
+    });
+
+    mainWindow.webContents.setWindowOpenHandler(() => ({
+        action: 'deny'
+    }));
+
+    mainWindow.webContents.on('will-navigate', event => {
+        event.preventDefault();
+    });
+
+    mainWindow.loadFile(
+        path.join(__dirname, 'src', 'launcher.html')
+    );
+
     mainWindow.on('closed', () => {
-    mainWindow = null;
+        mainWindow = null;
 
-    if (process.platform !== 'darwin') {
-        app.quit();
-    }
-});
+        if (process.platform !== 'darwin') {
+            app.quit();
+        }
+    });
 }
 
 function minimizeIfWanted() {
-    if (readSettings().minimizeOnLaunch && mainWindow) mainWindow.minimize();
+    if (readSettings().minimizeOnLaunch && mainWindow) {
+        mainWindow.minimize();
+    }
 }
 
 /* =========================================================
    IPC
    ========================================================= */
 
+// ----- Exit
+
+ipcMain.handle('nova:exit-app', () => {
+    exitEmnityClient();
+    return { success: true };
+});
+
 // ----- Apps
+
 ipcMain.handle('nova:get-apps', async () => {
     const apps = readApps();
-    return Promise.all(apps.map(async item => ({ ...item, icon: await getIcon(item.path) })));
+
+    return Promise.all(
+        apps.map(async item => ({
+            ...item,
+            icon: await getIcon(item.path)
+        }))
+    );
 });
 
 ipcMain.handle('nova:add-app', async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
         title: 'Choose an application',
         properties: ['openFile'],
-        filters: [{ name: 'Windows Applications', extensions: ['exe'] }]
+        filters: [
+            {
+                name: 'Windows Applications',
+                extensions: ['exe']
+            }
+        ]
     });
 
-    if (result.canceled || !result.filePaths.length) return { canceled: true };
+    if (result.canceled || !result.filePaths.length) {
+        return { canceled: true };
+    }
+
     return addAppFromPath(result.filePaths[0]);
 });
 
-ipcMain.handle('nova:add-app-path', (event, filePath) => addAppFromPath(filePath));
+ipcMain.handle('nova:add-app-path', (event, filePath) => {
+    return addAppFromPath(filePath);
+});
 
 ipcMain.handle('nova:launch-app', async (event, id) => {
     const selected = readApps().find(item => item.id === id);
 
     if (!selected || !fs.existsSync(selected.path)) {
-        return { error: 'Application could not be found. It may have been moved.' };
+        return {
+            error: 'Application could not be found. It may have been moved.'
+        };
     }
 
     const error = await shell.openPath(selected.path);
+
     return error ? { error } : { success: true };
 });
 
@@ -404,18 +576,27 @@ ipcMain.handle('nova:remove-app', (event, id) => {
     return { success: true };
 });
 
-// ----- Roblox & games
+// ----- Roblox and games
+
 ipcMain.handle('nova:launch-roblox', async () => {
     try {
         const result = await launchRoblox();
-        if (result.success) minimizeIfWanted();
+
+        if (result.success) {
+            minimizeIfWanted();
+        }
+
         return result;
     } catch (error) {
-        return { error: error.message || 'Roblox could not be launched.' };
+        return {
+            error: error.message || 'Roblox could not be launched.'
+        };
     }
 });
 
-ipcMain.handle('nova:get-games', () => withLive(readGames()));
+ipcMain.handle('nova:get-games', () => {
+    return withLive(readGames());
+});
 
 ipcMain.handle('nova:refresh-games', async () => {
     const games = readGames();
@@ -423,7 +604,9 @@ ipcMain.handle('nova:refresh-games', async () => {
     try {
         await refreshGameInfo(games);
         saveGames(games);
-    } catch { /* offline: keep what we have */ }
+    } catch {
+        // Offline: keep existing game information.
+    }
 
     return withLive(games);
 });
@@ -432,18 +615,26 @@ ipcMain.handle('nova:add-game', async (event, input) => {
     const placeId = parsePlaceId(input);
 
     if (!placeId) {
-        return { error: 'Paste a Roblox game link or a place ID (numbers only).' };
+        return {
+            error: 'Paste a Roblox game link or a place ID (numbers only).'
+        };
     }
 
     const games = readGames();
 
     const existing = games.find(game => game.placeId === placeId);
+
     if (existing) {
         if (existing.autoDetected) {
             existing.autoDetected = false;
             saveGames(games);
-            return { success: true, game: withLive([existing])[0] };
+
+            return {
+                success: true,
+                game: withLive([existing])[0]
+            };
         }
+
         return { error: 'That game is already in your library.' };
     }
 
@@ -461,16 +652,23 @@ ipcMain.handle('nova:add-game', async (event, input) => {
 
     try {
         await refreshGameInfo([game]);
-    } catch { /* handled below */ }
+    } catch {
+        // Handled below.
+    }
 
     if (!game.universeId) {
-        return { error: "Couldn't find that game. Check the link and your internet connection." };
+        return {
+            error: "Couldn't find that game. Check the link and your internet connection."
+        };
     }
 
     games.push(game);
     saveGames(games);
 
-    return { success: true, game: withLive([game])[0] };
+    return {
+        success: true,
+        game: withLive([game])[0]
+    };
 });
 
 ipcMain.handle('nova:remove-game', (event, id) => {
@@ -481,8 +679,13 @@ ipcMain.handle('nova:remove-game', (event, id) => {
 ipcMain.handle('nova:toggle-favorite', (event, id) => {
     const games = readGames();
     const game = games.find(item => item.id === id);
-    if (game) game.favorite = !game.favorite;
+
+    if (game) {
+        game.favorite = !game.favorite;
+    }
+
     saveGames(games);
+
     return { success: true };
 });
 
@@ -490,22 +693,34 @@ ipcMain.handle('nova:search-games', async (event, query) => {
     try {
         return await searchGames(query);
     } catch {
-        return { error: "Search isn't available right now. Check your connection, or paste a game link instead." };
+        return {
+            error: "Search isn't available right now. Check your connection, or paste a game link instead."
+        };
     }
 });
 
 ipcMain.handle('nova:forget-recent', (event, id) => {
     const games = readGames();
     const game = games.find(item => item.id === id);
-    if (game) game.lastPlayed = 0;
+
+    if (game) {
+        game.lastPlayed = 0;
+    }
+
     saveGames(games);
+
     return { success: true };
 });
 
 ipcMain.handle('nova:clear-recent', () => {
     const games = readGames();
-    games.forEach(game => { game.lastPlayed = 0; });
+
+    games.forEach(game => {
+        game.lastPlayed = 0;
+    });
+
     saveGames(games);
+
     return { success: true };
 });
 
@@ -513,7 +728,11 @@ ipcMain.handle('nova:launch-game', async (event, id) => {
     const games = readGames();
     const game = games.find(item => item.id === id);
 
-    if (!game) return { error: 'That game is no longer in your library.' };
+    if (!game) {
+        return {
+            error: 'That game is no longer in your library.'
+        };
+    }
 
     try {
         const result = await launchGame(game.placeId);
@@ -521,18 +740,24 @@ ipcMain.handle('nova:launch-game', async (event, id) => {
         if (result.success) {
             game.lastPlayed = Date.now();
             game.playCount = (game.playCount || 0) + 1;
+
             saveGames(games);
             minimizeIfWanted();
         }
 
         return result;
     } catch (error) {
-        return { error: error.message || 'Could not launch the game.' };
+        return {
+            error: error.message || 'Could not launch the game.'
+        };
     }
 });
 
-// ----- Settings & status
-ipcMain.handle('nova:get-settings', () => readSettings());
+// ----- Settings and status
+
+ipcMain.handle('nova:get-settings', () => {
+    return readSettings();
+});
 
 ipcMain.handle('nova:set-settings', (event, patch) => {
     const settings = readSettings();
@@ -542,26 +767,38 @@ ipcMain.handle('nova:set-settings', (event, patch) => {
     }
 
     if (patch && typeof patch.displayName === 'string') {
-        settings.displayName = patch.displayName.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 20);
+        settings.displayName = patch.displayName
+            .replace(/[\u0000-\u001f\u007f]/g, '')
+            .trim()
+            .slice(0, 20);
     }
 
     if (patch && typeof patch.overlayEnabled === 'boolean') {
         settings.overlayEnabled = patch.overlayEnabled;
     }
 
-    if (patch && Object.keys(overlay.MENU_KEYS).includes(patch.menuKey)) {
+    if (
+        patch &&
+        Object.keys(overlay.MENU_KEYS).includes(patch.menuKey)
+    ) {
         settings.menuKey = patch.menuKey;
     }
 
     writeJSON(settingsPath, settings);
     overlay.onSettingsChanged();
+
     return settings;
 });
 
-ipcMain.handle('nova:preview-overlay', () => overlay.preview());
+ipcMain.handle('nova:preview-overlay', () => {
+    return overlay.preview();
+});
 
 ipcMain.handle('nova:get-status', async () => ({
-    robloxInstalled: (await protocolRegistered('roblox')) || Boolean(findRobloxPlayer()),
+    robloxInstalled:
+        (await protocolRegistered('roblox')) ||
+        Boolean(findRobloxPlayer()),
+
     overlay: overlay.status()
 }));
 
@@ -574,30 +811,47 @@ if (!app.requestSingleInstanceLock()) {
 } else {
     app.on('second-instance', () => {
         if (!mainWindow) return;
-        if (mainWindow.isMinimized()) mainWindow.restore();
+
+        if (mainWindow.isMinimized()) {
+            mainWindow.restore();
+        }
+
         mainWindow.focus();
     });
 
     app.whenReady().then(() => {
         createWindow();
+
         startRobloxLogWatcher();
-        overlay.init({ readSettings, writeSettings });
+
+        overlay.init({
+            readSettings,
+            writeSettings
+        });
 
         app.on('activate', () => {
-            if (BrowserWindow.getAllWindows().length === 0) createWindow();
+            if (BrowserWindow.getAllWindows().length === 0) {
+                createWindow();
+            }
         });
     });
 }
 
+// Clean up background tasks and overlay when the app exits.
 app.on('will-quit', () => {
     stopRobloxLogWatcher();
     overlay.shutdown();
 });
 
 app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    if (process.platform !== 'darwin') {
+        app.quit();
+    }
 });
-// ===== EMNITY CLIENT STARTUP DIAGNOSTICS =====
+
+/* =========================================================
+   STARTUP DIAGNOSTICS
+   ========================================================= */
 
 app.on('ready', () => {
     console.log('[Emnity] Electron ready');
@@ -610,9 +864,16 @@ app.on('browser-window-created', (event, window) => {
         console.log('[Emnity] Window ready to show');
     });
 
-    window.webContents.on('did-fail-load', (event, code, description) => {
-        console.error('[Emnity] Page failed to load:', code, description);
-    });
+    window.webContents.on(
+        'did-fail-load',
+        (event, code, description) => {
+            console.error(
+                '[Emnity] Page failed to load:',
+                code,
+                description
+            );
+        }
+    );
 
     window.webContents.on('render-process-gone', (event, details) => {
         console.error('[Emnity] Renderer exited:', details);
@@ -621,47 +882,35 @@ app.on('browser-window-created', (event, window) => {
 
 process.on('uncaughtException', error => {
     console.error('[Emnity] Uncaught exception:', error);
-    dialog.showErrorBox('Emnity Client Error', error.stack || error.message);
+
+    dialog.showErrorBox(
+        'Emnity Client Error',
+        error.stack || error.message
+    );
 });
 
 process.on('unhandledRejection', error => {
     console.error('[Emnity] Unhandled rejection:', error);
 });
+/* =========================================================
+   FORCE EXIT OVERRIDE
+   ========================================================= */
 
-// ===== EMNITY CLIENT EXIT SYSTEM =====
+function exitEmnityClient() {
+    if (emnityExitConfirmed) return;
 
-let emnityExitConfirmed = false;
-
-// Handle the custom popup's Exit button.
-ipcMain.handle('nova:exit-app', () => {
     emnityExitConfirmed = true;
+
+    try { stopRobloxLogWatcher(); } catch {}
+    try { overlay.shutdown(); } catch {}
+
     app.quit();
-    return { success: true };
-});
 
-// Handle window closing and emergency shortcut.
-app.on('browser-window-created', (_event, window) => {
+    // Hard exit if anything is still holding the process open.
+    setTimeout(() => app.exit(0), 1500);
+}
 
-    // Emergency exit: Ctrl + Shift + Q
-    window.webContents.on('before-input-event', (event, input) => {
-        if (
-            window === mainWindow &&
-            input.type === 'keyDown' &&
-            input.control &&
-            input.shift &&
-            input.key.toLowerCase() === 'q'
-        ) {
-            event.preventDefault();
-            emnityExitConfirmed = true;
-            app.quit();
-        }
-    });
-
-    // Custom exit confirmation.
-    window.on('close', (event) => {
-        if (window !== mainWindow || emnityExitConfirmed) return;
-
-        event.preventDefault();
-        window.webContents.send('nova:show-exit-modal');
-    });
+// Safety net: if quitting starts by any route, force-end the process shortly after.
+app.on('will-quit', () => {
+    setTimeout(() => app.exit(0), 1500);
 });
