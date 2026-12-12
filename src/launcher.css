@@ -1607,3 +1607,11 @@ nav { position: relative; display: grid; gap: 8px; width: 52px; }
 .exit-modal:not([hidden]) {
     display: grid !important;
 }
+/* Center the launch button in the banner */
+.hero { grid-template-columns: 1fr; justify-items: center; }
+
+.hero-floats { position: absolute; left: 30px; top: 50%; width: 100px; margin-top: -105px; }
+.hero-info { position: absolute; right: 30px; top: 50%; transform: translateY(-50%); }
+
+.launch-split { display: block; }
+.launch-caret { position: absolute; left: 100%; top: 0; bottom: 0; }

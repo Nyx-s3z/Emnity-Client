@@ -629,6 +629,9 @@ function renderHero() {
     const chips = $('hero-chips');
     const subIcon = $('hero-sub-icon');
     const live = $('hero-live');
+        const recentGame = games
+        .filter(item => item.lastPlayed)
+        .sort((a, b) => b.lastPlayed - a.lastPlayed)[0] || null;
     // The big button always launches Roblox itself
     $('hero-play-label').textContent = 'LAUNCH GAME';
 

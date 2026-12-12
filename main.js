@@ -204,7 +204,7 @@ async function recordDetectedRobloxGame(placeId, joinId) {
     } catch {
         // Keep the detected place ID.
     }
-
+    mergeDuplicateGames(games);
     saveGames(games);
 
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -914,3 +914,30 @@ function exitEmnityClient() {
 app.on('will-quit', () => {
     setTimeout(() => app.exit(0), 1500);
 });
+// Folds auto-detected games into the library entry for the same experience
+function mergeDuplicateGames(games) {
+    const byUniverse = new Map();
+    let changed = false;
+
+    for (const game of [...games]) {
+        if (!game.universeId) continue;
+
+        const key = String(game.universeId);
+        const keep = byUniverse.get(key);
+
+        if (!keep) { byUniverse.set(key, game); continue; }
+        if (!keep.autoDetected && !game.autoDetected) continue;
+
+        const [winner, loser] = keep.autoDetected && !game.autoDetected ? [game, keep] : [keep, game];
+
+        winner.lastPlayed = Math.max(winner.lastPlayed || 0, loser.lastPlayed || 0);
+        winner.playCount = (winner.playCount || 0) + (loser.playCount || 0);
+        winner.favorite = Boolean(winner.favorite || loser.favorite);
+
+        games.splice(games.indexOf(loser), 1);
+        byUniverse.set(key, winner);
+        changed = true;
+    }
+
+    return changed;
+}

@@ -563,4 +563,23 @@ ipcMain.handle('overlay:profile-load', (event, slot) => {
 
     cfg = api.writeSettings({ overlayWidgets: normalizeWidgets(saved) });
     return { success: true, state: buildState() };
-});
+}); 
+/* ===== EXTRA KEYS MOD ===== */
+const EK_SIDES = ['none', 'top', 'bottom', 'left', 'right'];
+
+DEFAULT_WIDGETS.extrakeys = { ...BASE, enabled: false, x: 0.02, y: 0.75, attach: 'none' };
+
+const sanitizeBeforeEk = sanitizeWidget;
+sanitizeWidget = function (widget) {
+    const out = sanitizeBeforeEk(widget);
+    if (widget && EK_SIDES.includes(widget.attach)) out.attach = widget.attach;
+    return out;
+};
+
+const EK_NAMES = new Set(['Ctrl', 'Q', 'E', 'R', 'F', '1', '2', '3', '4', '5']);
+const sendBeforeEk = send;
+send = function (channel, data) {
+    if (channel === 'overlay:input' && data && data.kind === 'key' && EK_NAMES.has(data.name)
+        && !normalizeWidgets(cfg.overlayWidgets).extrakeys.enabled) return;
+    sendBeforeEk(channel, data);
+};

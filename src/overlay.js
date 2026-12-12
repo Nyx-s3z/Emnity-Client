@@ -853,3 +853,291 @@ profileRow.addEventListener('click', async (event) => {
 });
 
 applyState();
+/* ===== PROFILES v2: names, pencil rename, auto-save ===== */
+
+profileRow.remove();
+
+const PROFILE_SLOTS = [1, 2, 3];
+const PENCIL = '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+
+const profileStore = {
+    get(key, fallback) {
+        try {
+            const raw = localStorage.getItem(key);
+            return raw ? JSON.parse(raw) : fallback;
+        } catch { return fallback; }
+    },
+    set(key, value) {
+        try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* ignore */ }
+    }
+};
+
+let profileNames = profileStore.get('emnity.profileNames', {});
+let activeProfile = profileStore.get('emnity.activeProfile', null);
+if (!PROFILE_SLOTS.includes(activeProfile)) activeProfile = null;
+let renamingProfile = null;
+
+const profileStyle = document.createElement('style');
+profileStyle.textContent = `
+.profiles { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 22px; flex: 0 0 auto; }
+.profiles-label { font-size: 12px; font-weight: 700; color: #8a889d; }
+.profiles-hint { margin-left: auto; font-size: 12px; color: #8a889d; }
+.profile { display: flex; align-items: stretch; border: 1px solid #ffffff1c; border-radius: 10px; background: #ffffff0a; overflow: hidden; }
+.profile.active { border-color: #a57aff; background: rgba(139, 92, 246, .18); }
+.profile-name { font: inherit; font-size: 13px; font-weight: 700; color: #e6dcff; background: none; border: 0; padding: 10px 14px; cursor: pointer; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-name:hover { background: #ffffff12; }
+.profile-edit { display: grid; place-items: center; width: 34px; border: 0; border-left: 1px solid #ffffff14; background: none; color: #b99cff; cursor: pointer; }
+.profile-edit:hover { background: #ffffff12; color: #fff; }
+.profile-edit svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.profile .field { width: 140px; border: 0; border-radius: 0; padding: 10px 12px; }
+`;
+document.head.appendChild(profileStyle);
+
+const profilesEl = document.createElement('div');
+profilesEl.className = 'profiles';
+document.querySelector('.menu-actions').after(profilesEl);
+
+function profileName(n) {
+    return profileNames[n] || `Profile ${n}`;
+}
+
+function commitRename(n, value) {
+    if (renamingProfile !== n) return;
+    renamingProfile = null;
+
+    const clean = String(value).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 20);
+    if (clean) profileNames[n] = clean; else delete profileNames[n];
+
+    profileStore.set('emnity.profileNames', profileNames);
+    renderProfiles();
+}
+
+function renderProfiles() {
+    profilesEl.textContent = '';
+
+    const label = document.createElement('span');
+    label.className = 'profiles-label';
+    label.textContent = 'Profiles';
+    profilesEl.appendChild(label);
+
+    for (const n of PROFILE_SLOTS) {
+        const box = document.createElement('div');
+        box.className = 'profile' + (activeProfile === n ? ' active' : '');
+
+        if (renamingProfile === n) {
+            const input = document.createElement('input');
+            input.className = 'field';
+            input.maxLength = 20;
+            input.value = profileName(n);
+
+            input.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') commitRename(n, input.value);
+            });
+            input.addEventListener('blur', () => commitRename(n, input.value));
+
+            box.appendChild(input);
+            setTimeout(() => { input.focus(); input.select(); }, 0);
+        } else {
+            const pick = document.createElement('button');
+            pick.className = 'profile-name';
+            pick.dataset.pselect = n;
+            pick.textContent = profileName(n);
+
+            const edit = document.createElement('button');
+            edit.className = 'profile-edit';
+            edit.dataset.pedit = n;
+            edit.setAttribute('aria-label', 'Rename profile');
+            edit.innerHTML = PENCIL;
+
+            box.append(pick, edit);
+        }
+
+        profilesEl.appendChild(box);
+    }
+
+    const hint = document.createElement('span');
+    hint.className = 'profiles-hint';
+    hint.textContent = activeProfile
+        ? `Auto-saving to ${profileName(activeProfile)}`
+        : 'Pick a profile to start auto-saving';
+    profilesEl.appendChild(hint);
+}
+
+async function selectProfile(n) {
+    flush();
+
+    const result = await window.overlayExtra.loadProfile(n);
+
+    if (result && result.state) {
+        pending = {};
+        clearTimeout(saveTimer);
+        state = { ...state, ...result.state };
+        applyState();
+    } else if (result && result.error === 'Empty slot') {
+        // A new profile starts from your current layout
+        await window.overlayExtra.saveProfile(n);
+    } else {
+        return;
+    }
+
+    activeProfile = n;
+    profileStore.set('emnity.activeProfile', n);
+    renderProfiles();
+}
+
+profilesEl.addEventListener('click', (event) => {
+    const pick = event.target.closest('[data-pselect]');
+    const edit = event.target.closest('[data-pedit]');
+
+    if (pick) selectProfile(Number(pick.dataset.pselect));
+
+    if (edit) {
+        renamingProfile = Number(edit.dataset.pedit);
+        renderProfiles();
+    }
+});
+
+// Auto-save: whenever edits are written, copy them into the active profile
+const flushBase = flush;
+flush = function () {
+    const hadEdits = Object.keys(pending).length > 0;
+    flushBase();
+
+    if (hadEdits && activeProfile) {
+        window.overlayExtra.saveProfile(activeProfile);
+    }
+};
+
+renderProfiles();
+/* ===== EXTRA KEYS MOD ===== */
+
+const EXTRA3 = {
+    extrakeys: {
+        title: 'Extra keys',
+        desc: 'Ctrl, E, Q, R, F and number keys 1-5. Can connect to your WASD on any side.',
+        html: `
+            <div class="ks">
+                <div class="ks-row">
+                    <span class="key mini" data-key="Ctrl">Ctrl</span><span class="key mini" data-key="E">E</span>
+                    <span class="key mini" data-key="Q">Q</span><span class="key mini" data-key="R">R</span>
+                    <span class="key mini" data-key="F">F</span>
+                </div>
+                <div class="ks-row">
+                    <span class="key mini" data-key="1">1</span><span class="key mini" data-key="2">2</span>
+                    <span class="key mini" data-key="3">3</span><span class="key mini" data-key="4">4</span>
+                    <span class="key mini" data-key="5">5</span>
+                </div>
+            </div>`
+    }
+};
+
+for (const [id, def] of Object.entries(EXTRA3)) {
+    WIDGETS[id] = def;
+    buildWidget(id, def);
+}
+
+hudEls.extrakeys.querySelectorAll('[data-key]').forEach(key => {
+    (keyEls[key.dataset.key] = keyEls[key.dataset.key] || []).push(key);
+});
+
+const ekStyle = document.createElement('style');
+ekStyle.textContent = `
+.hud .key.mini { width: 34px; height: 34px; font-size: 11px; }
+.hud[data-attach="top"] .hud-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.hud[data-attach="bottom"] .hud-body { border-top-left-radius: 0; border-top-right-radius: 0; }
+.hud[data-attach="left"] .hud-body { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.hud[data-attach="right"] .hud-body { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.hud[data-join="top"] .hud-body { border-top-left-radius: 0; border-top-right-radius: 0; }
+.hud[data-join="bottom"] .hud-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.hud[data-join="left"] .hud-body { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.hud[data-join="right"] .hud-body { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+`;
+document.head.appendChild(ekStyle);
+
+document.querySelector('[data-card="extrakeys"] .mod-opts').insertAdjacentHTML('beforeend', `
+    <div class="opt"><span>Connect to WASD</span>
+        <select class="select" data-ekattach>
+            <option value="none">Off (free placement)</option>
+            <option value="top">Above WASD</option>
+            <option value="bottom">Below WASD</option>
+            <option value="left">Left of WASD</option>
+            <option value="right">Right of WASD</option>
+        </select></div>`);
+
+document.addEventListener('change', (event) => {
+    const select = event.target.closest('[data-ekattach]');
+    if (select) update({ extrakeys: { attach: select.value } });
+});
+
+function attachExtraKeys() {
+    const ek = hudEls.extrakeys;
+    const ks = hudEls.keystrokes;
+    const ec = state.widgets.extrakeys;
+    const kc = state.widgets.keystrokes;
+    if (!ek || !ks || !ec || !kc) return;
+
+    const side = ec.attach || 'none';
+    const joined = side !== 'none' && ec.enabled && kc.enabled;
+
+    ek.dataset.attach = joined ? side : 'none';
+    ks.dataset.join = joined ? side : 'none';
+    if (!joined) return;
+
+    const s = parseFloat(ks.style.getPropertyValue('--scale')) || kc.scale || 1;
+    ek.style.setProperty('--scale', s);
+
+    const kw = ks.offsetWidth * s;
+    const kh = ks.offsetHeight * s;
+    const ew = ek.offsetWidth * s;
+    const eh = ek.offsetHeight * s;
+    const kl = ks.offsetLeft;
+    const kt = ks.offsetTop;
+
+    let left = kl;
+    let top = kt;
+
+    if (side === 'top') { left = kl + (kw - ew) / 2; top = kt - eh; }
+    if (side === 'bottom') { left = kl + (kw - ew) / 2; top = kt + kh; }
+    if (side === 'left') { left = kl - ew; top = kt + (kh - eh) / 2; }
+    if (side === 'right') { left = kl + kw; top = kt + (kh - eh) / 2; }
+
+    ek.style.left = Math.round(clampBox(left, 0, innerWidth - ew)) + 'px';
+    ek.style.top = Math.round(clampBox(top, 0, innerHeight - eh)) + 'px';
+}
+
+const placeHudBeforeEk = placeHud;
+placeHud = function (id) {
+    placeHudBeforeEk(id);
+    if (id === 'extrakeys' || id === 'keystrokes') attachExtraKeys();
+};
+
+const applyStateBeforeEk = applyState;
+applyState = function () {
+    applyStateBeforeEk();
+
+    const cfg = state.widgets.extrakeys;
+    if (cfg) setIfIdle(document.querySelector('[data-ekattach]'), cfg.attach || 'none');
+    attachExtraKeys();
+};
+
+// Extra keys follow the WASD while you drag or resize it
+document.addEventListener('pointermove', () => {
+    if (drag && drag.id === 'keystrokes') attachExtraKeys();
+});
+
+// While connected, the extra keys can't be dragged or resized on their own
+function ekIsJoined(event) {
+    const hud = event.target.closest && event.target.closest('.hud');
+    return state.mode === 'edit' && hud && hud.dataset.id === 'extrakeys'
+        && hud.dataset.attach && hud.dataset.attach !== 'none';
+}
+
+window.addEventListener('pointerdown', (event) => {
+    if (ekIsJoined(event) && !event.target.closest('.hud-opt')) event.stopImmediatePropagation();
+}, true);
+
+window.addEventListener('wheel', (event) => {
+    if (ekIsJoined(event)) event.stopImmediatePropagation();
+}, true);
+
+applyState();
